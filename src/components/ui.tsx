@@ -52,6 +52,11 @@ export const IconSpark = (p: IP) => <I {...p}><path d="M12 3v4M12 17v4M3 12h4M17
 export const IconBook = (p: IP) => <I {...p}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" /></I>;
 export const IconEye = (p: IP) => <I {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></I>;
 export const IconHammer = (p: IP) => <I {...p}><path d="m14 4 6 6-2.5 2.5-6-6L14 4z" /><path d="M11.5 6.5 3 15l3 3 8.5-8.5" /></I>;
+export const IconSidebar = (p: IP) => <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9.5 4v16" /></I>;
+export const IconPanelBottom = (p: IP) => <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 14.5h18" /></I>;
+export const IconCommand = (p: IP) => <I {...p}><path d="M9 9V6a3 3 0 1 0-3 3h3zm0 0v6m0-6h6m-6 6H6a3 3 0 1 0 3 3v-3zm6-6V6a3 3 0 1 1 3 3h-3zm0 0v6m0 0h3a3 3 0 1 1-3 3v-3z" /></I>;
+export const IconGitBranch = (p: IP) => <I {...p}><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 7.2v9.6M18 9.2c0 3.4-2.8 4.8-6 5.3-2 .35-3.6 1-4.3 2.3" /></I>;
+export const IconLayout = (p: IP) => <I {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M10 10v10" /></I>;
 
 /* ---------------- widgets ---------------- */
 

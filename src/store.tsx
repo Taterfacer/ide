@@ -55,6 +55,11 @@ export interface WBState {
   chatOpen: boolean;
   lastRootName: string | null;
   hasLastRoot: boolean;
+  openTabs: string[];
+  cursor: { line: number; col: number } | null;
+  treeVisible: boolean;
+  dockVisible: boolean;
+  chatVisible: boolean;
 }
 
 const SETTINGS_KEY = "forge.settings.v2";
@@ -123,6 +128,11 @@ function initialState(): WBState {
     chatOpen: true,
     lastRootName: null,
     hasLastRoot: false,
+    openTabs: [],
+    cursor: null,
+    treeVisible: true,
+    dockVisible: true,
+    chatVisible: true,
   };
 }
 
@@ -135,6 +145,8 @@ export interface WBApi {
   reconnectLast(): Promise<void>;
   openFallback(list: FileList): Promise<void>;
   openFile(path: string): void;
+  closeTab(path: string): void;
+  setCursor(c: { line: number; col: number } | null): void;
   setContent(path: string, content: string): void;
   rescanFiles(paths: string[]): Promise<void>;
   saveAll(): Promise<{ saved: number }>;
@@ -297,6 +309,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       chat: seededChat(indexed.name, indexed.entries.length),
       dockTab: "problems",
     });
+    restoreSession(indexed.name, indexed.entries);
     addLog("ok", `Indexed ${indexed.entries.length} files in ${indexed.name} (${indexed.entries.filter((f) => f.isPython).length} Python).`);
     toast("ok", `Attached ${indexed.name} — ${indexed.entries.length} files indexed.`);
   }
@@ -321,6 +334,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       diagnostics: {}, report: null, consoleLines: [], lastDiagnose: null,
       chat: seededChat("dropped-files", entries.length), dockTab: "problems",
     });
+    restoreSession(live.current.rootName, entries);
     addLog("warn", "Read-only mode: this browser lacks the File System Access API. Fixes stay in memory — download dirty files from the tree.");
     toast("warn", "Read-only mode — writes are disabled in this browser.");
   }
@@ -333,10 +347,52 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   }
 
   /* ---------- editor ops ---------- */
+  const SESSION_KEY = "forge.session.v1";
+
+  function persistSession() {
+    const st = live.current;
+    if (!st.rootName) return;
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ root: st.rootName, tabs: st.openTabs, active: st.openPath }));
+    } catch { /* quota */ }
+  }
+
+  function restoreSession(root: string, entries: FileEntry[]) {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw) as { root?: string; tabs?: string[]; active?: string | null };
+      if (p.root !== root) return;
+      const valid = new Set(entries.map((e) => e.path));
+      const tabs = (p.tabs ?? []).filter((t) => valid.has(t)).slice(-9);
+      const active = p.active && valid.has(p.active) ? p.active : null;
+      if (tabs.length) {
+        patch({ openTabs: tabs, openPath: active });
+        if (active) void ensureContent(active);
+      }
+    } catch { /* stale session */ }
+  }
+
   function openFile(path: string) {
     void ensureContent(path);
-    patch({ openPath: path });
+    const tabs = live.current.openTabs.includes(path) ? live.current.openTabs : [...live.current.openTabs, path].slice(-9);
+    patch({ openPath: path, openTabs: tabs, cursor: null });
+    persistSession();
   }
+
+  function closeTab(path: string) {
+    const st = live.current;
+    const tabs = st.openTabs.filter((t) => t !== path);
+    const openPath = st.openPath === path ? (tabs[tabs.length - 1] ?? null) : st.openPath;
+    patch({ openTabs: tabs, openPath, cursor: null });
+    persistSession();
+  }
+
+  const setCursor = (c: { line: number; col: number } | null) => {
+    const cur = live.current.cursor;
+    if (cur?.line === c?.line && cur?.col === c?.col) return;
+    patch({ cursor: c });
+  };
 
   function setContent(path: string, content: string) {
     patch({
@@ -926,7 +982,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
 
   const api: WBApi = {
     s,
-    openFolder, reconnectLast, openFallback, openFile, setContent,
+    openFolder, reconnectLast, openFallback, openFile, closeTab, setCursor, setContent,
     rescanFiles: async (paths: string[]) => rescanRuff(paths),
     saveAll, saveFile,
     newFile, scanAll, fixAll, fixFile, fixRule, removeUnusedImports, sortImports,

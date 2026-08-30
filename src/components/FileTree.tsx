@@ -49,7 +49,7 @@ export default function FileTree() {
   const dirtyCount = Object.values(s.dirty).filter(Boolean).length;
 
   return (
-    <aside className="panel flex h-full w-[248px] flex-none flex-col rounded-xl">
+    <aside className="flex h-full w-[248px] flex-none flex-col border-r border-line-800 bg-ink-900/60">
       <div className="border-b border-line-800 px-3.5 pb-2.5 pt-3">
         <div className="flex items-center gap-2">
           <IconFolder size={14} className="text-ember-400" />

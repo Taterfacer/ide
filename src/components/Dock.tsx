@@ -17,7 +17,7 @@ export default function Dock() {
   ];
 
   return (
-    <section className="panel flex h-[300px] flex-none flex-col overflow-hidden rounded-xl">
+    <section className="flex h-[300px] flex-none flex-col overflow-hidden border-t border-line-800 bg-ink-900/70">
       <div className="flex items-center gap-1 border-b border-line-800 px-2 pt-1.5">
         {tabs.map((t) => (
           <button

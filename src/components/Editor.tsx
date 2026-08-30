@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Diagnostic } from "../types";
 import { useWB } from "../store";
-import { IconAlert, IconBug, IconCheck, IconGauge, IconInfo, IconPlay, IconWrench, IconZap, GradeBadge, Meter, Spinner } from "./ui";
+import {
+  IconAlert, IconBug, IconCheck, IconChevron, IconGauge, IconInfo, IconPlay, IconPlus,
+  IconSpark, IconWrench, IconX, IconZap, GradeBadge, Meter, Spinner,
+} from "./ui";
 
 /* ---------- tiny python highlighter (escapes everything safely) ---------- */
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -22,6 +25,161 @@ function highlightPy(code: string): string {
   return out;
 }
 
+/* ---------------- tab strip ---------------- */
+
+function TabBar() {
+  const wb = useWB();
+  const { s } = wb;
+  return (
+    <div className="scroll-slim flex h-9 flex-none items-stretch overflow-x-auto border-b border-line-800 bg-ink-900/70">
+      <button
+        onClick={() => wb.patch({ openPath: null })}
+        className={`group relative flex flex-none items-center gap-1.5 border-r border-line-800 px-3 font-mono text-[11.5px] transition-colors ${
+          !s.openPath ? "bg-ink-950/80 text-fog-200" : "text-fog-500 hover:bg-ink-800/60 hover:text-fog-300"
+        }`}
+      >
+        {!s.openPath && <span className="absolute inset-x-0 top-0 h-[2px] bg-arc-400" />}
+        <IconSpark size={11} className={!s.openPath ? "text-arc-400" : "text-fog-600"} />
+        welcome
+      </button>
+      {s.openTabs.map((p) => {
+        const active = s.openPath === p;
+        const name = p.split("/").pop() ?? p;
+        const dirty = !!s.dirty[p];
+        const dcount = s.diagnostics[p]?.length ?? 0;
+        return (
+          <button
+            key={p}
+            onClick={() => wb.openFile(p)}
+            title={p}
+            className={`group relative flex flex-none items-center gap-1.5 border-r border-line-800 px-3 font-mono text-[11.5px] transition-colors ${
+              active ? "bg-ink-950/80 text-fog-100" : "text-fog-500 hover:bg-ink-800/60 hover:text-fog-300"
+            }`}
+          >
+            {active && <span className="absolute inset-x-0 top-0 h-[2px] bg-ember-500" />}
+            <span className={`max-w-[150px] truncate ${name.endsWith(".py") ? "" : ""}`}>{name}</span>
+            {dcount > 0 && !dirty && (
+              <span className={`h-[6px] w-[6px] flex-none rounded-full ${s.diagnostics[p].some((d) => d.severity === "error") ? "bg-err-400" : "bg-warn-400"}`} />
+            )}
+            {dirty && <span className="h-[7px] w-[7px] flex-none rounded-full bg-ember-400 shadow-[0_0_6px_rgba(255,164,99,0.8)]" title="unsaved changes" />}
+            <span
+              role="button"
+              tabIndex={-1}
+              onClick={(e) => { e.stopPropagation(); wb.closeTab(p); }}
+              className={`flex h-4 w-4 flex-none items-center justify-center rounded transition-all hover:bg-ink-600 hover:text-fog-100 ${
+                active || dirty ? "opacity-80" : "opacity-0 group-hover:opacity-80"
+              }`}
+              title="Close tab"
+            >
+              <IconX size={10} />
+            </span>
+          </button>
+        );
+      })}
+      <button
+        onClick={() => wb.patch({ newFileOpen: true })}
+        className="ml-auto flex flex-none items-center gap-1 px-3 font-mono text-[11px] text-fog-600 transition-colors hover:bg-ink-800/60 hover:text-ember-400"
+        title="New file"
+      >
+        <IconPlus size={11} /> new
+      </button>
+    </div>
+  );
+}
+
+/* ---------------- minimap ---------------- */
+
+function Minimap({ content, diags, taRef }: {
+  content: string;
+  diags: Diagnostic[];
+  taRef: React.RefObject<HTMLTextAreaElement>;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const cvRef = useRef<HTMLCanvasElement>(null);
+  const [view, setView] = useState({ top: 0, h: 40, scale: 1 });
+  const lines = useMemo(() => content.split("\n"), [content]);
+
+  useEffect(() => {
+    const cv = cvRef.current, wrap = wrapRef.current;
+    if (!cv || !wrap) return;
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const H = wrap.clientHeight, W = 88;
+      cv.width = W * dpr; cv.height = H * dpr;
+      const ctx = cv.getContext("2d");
+      if (!ctx) return;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+      const scale = Math.min(2.1, (H - 10) / Math.max(lines.length * 3, 1));
+      const errL = new Set<number>(), warnL = new Set<number>();
+      for (const d of diags) (d.severity === "error" ? errL : warnL).add(d.line);
+      const barH = Math.max(1.4, 2 * scale);
+      lines.forEach((ln, i) => {
+        if (!ln.trim()) return;
+        const y = 5 + i * 3 * scale;
+        if (y > H) return;
+        const w = 6 + (Math.min(ln.length, 60) / 60) * (W - 22);
+        ctx.fillStyle = errL.has(i + 1) ? "rgba(240,74,74,0.9)" : warnL.has(i + 1) ? "rgba(255,194,75,0.85)"
+          : ln.trimStart().startsWith("#") ? "rgba(90,107,143,0.55)" : "rgba(143,160,192,0.32)";
+        ctx.fillRect(9, y, w, barH);
+      });
+      setView((v) => ({ ...v, scale }));
+    };
+    draw();
+    window.addEventListener("resize", draw);
+    return () => window.removeEventListener("resize", draw);
+  }, [content, diags, lines.length]);
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    let raf = 0;
+    const upd = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const scale = view.scale || 1;
+        setView((v) => ({ ...v, top: ta.scrollTop * v.scale, h: Math.max(16, ta.clientHeight * v.scale) }));
+        void scale;
+      });
+    };
+    upd();
+    ta.addEventListener("scroll", upd);
+    return () => { ta.removeEventListener("scroll", upd); cancelAnimationFrame(raf); };
+  }, [taRef, view.scale]);
+
+  const drag = (e: React.PointerEvent) => {
+    const ta = taRef.current, wrap = wrapRef.current;
+    if (!ta || !wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const move = (clientY: number) => {
+      const y = clientY - rect.top;
+      ta.scrollTop = Math.max(0, y / view.scale - ta.clientHeight / 2);
+    };
+    move(e.clientY);
+    const onMove = (ev: PointerEvent) => move(ev.clientY);
+    const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div
+      ref={wrapRef}
+      onPointerDown={drag}
+      className="relative hidden w-[88px] flex-none cursor-pointer overflow-hidden border-l border-line-800 bg-ink-900/50 select-none lg:block"
+      title="Minimap — click or drag to scroll"
+    >
+      <canvas ref={cvRef} className="absolute inset-0 h-full w-full" />
+      <div
+        className="absolute left-0 right-0 rounded-sm border border-arc-400/25 bg-arc-400/8 transition-[top] duration-75"
+        style={{ top: view.top, height: view.h }}
+      />
+    </div>
+  );
+}
+
+/* ---------------- editor ---------------- */
+
 export default function Editor() {
   const wb = useWB();
   const { s } = wb;
@@ -36,6 +194,7 @@ export default function Editor() {
   const flashRef = useRef<HTMLDivElement>(null);
   const flashLineRef = useRef<number | null>(null);
   const debounceRef = useRef<number | null>(null);
+  const curKeyRef = useRef("");
 
   const diags = useMemo(() => (path ? s.diagnostics[path] ?? [] : []), [path, s.diagnostics]);
   const lineDiag = useMemo(() => {
@@ -88,21 +247,53 @@ export default function Editor() {
     }
   };
 
-  if (!path || !entry || typeof content !== "string") return <CommandDeck />;
+  const updateCursor = () => {
+    const ta = taRef.current;
+    if (!ta || typeof content !== "string") return;
+    const pos = ta.selectionStart ?? 0;
+    const before = content.slice(0, pos);
+    const line = (before.match(/\n/g)?.length ?? 0) + 1;
+    const col = pos - before.lastIndexOf("\n");
+    const key = `${line}:${col}`;
+    if (key !== curKeyRef.current) {
+      curKeyRef.current = key;
+      wb.setCursor({ line, col });
+    }
+  };
+
+  if (!path || !entry || typeof content !== "string") {
+    return (
+      <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <TabBar />
+        <CommandDeck />
+      </section>
+    );
+  }
 
   const dirty = !!s.dirty[path];
   const fixable = diags.filter((d) => d.fixable).length;
+  const dirParts = entry.dir ? entry.dir.split("/") : [];
 
   return (
-    <section className="panel flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl">
-      {/* toolbar */}
-      <div className="flex items-center gap-2 border-b border-line-800 px-3 py-2">
-        <span className="truncate font-mono text-[12px] text-fog-400">
-          {path.split("/").slice(0, -1).map((p) => <span key={p} className="text-fog-600">{p}<span className="mx-0.5 text-fog-600">/</span></span>)}
-          <span className="font-semibold text-fog-200">{entry.name}</span>
-        </span>
-        {dirty && <span className="rounded border border-ember-500/40 bg-ember-500/15 px-1.5 py-px font-mono text-[10px] font-semibold text-ember-300">modified</span>}
-        <div className="ml-auto flex items-center gap-1.5">
+    <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-ink-900/40">
+      <TabBar />
+
+      {/* breadcrumb toolbar */}
+      <div className="flex flex-none items-center gap-2 border-b border-line-800 bg-ink-900/40 px-3 py-1.5">
+        <nav className="flex min-w-0 items-center gap-1 font-mono text-[11.5px]">
+          <span className="flex-none font-semibold text-ember-400">{s.rootName}</span>
+          {dirParts.map((p) => (
+            <span key={p} className="flex flex-none items-center gap-1 text-fog-600">
+              <IconChevron size={9} /> {p}
+            </span>
+          ))}
+          <span className="flex items-center gap-1 text-fog-600">
+            <IconChevron size={9} />
+            <span className="truncate font-semibold text-fog-100">{entry.name}</span>
+          </span>
+        </nav>
+        {dirty && <span className="flex-none rounded border border-ember-500/40 bg-ember-500/15 px-1.5 py-px font-mono text-[10px] font-semibold text-ember-300">modified</span>}
+        <div className="ml-auto flex flex-none items-center gap-1.5">
           {entry.isPython && fixable > 0 && (
             <button className="btn btn-ghost h-7 px-2.5 text-[11.5px]" onClick={() => void wb.fixFile(path)}>
               <IconZap size={12} className="text-ember-400" /> fix {fixable}
@@ -125,7 +316,7 @@ export default function Editor() {
 
       {/* diagnostic strip */}
       {diags.length > 0 && (
-        <div className="scroll-slim flex items-center gap-2 overflow-x-auto border-b border-line-800 bg-ink-900/50 px-3 py-1.5">
+        <div className="scroll-slim flex flex-none items-center gap-2 overflow-x-auto border-b border-line-800 bg-ink-900/50 px-3 py-1.5">
           <span className="flex-none font-mono text-[10.5px] uppercase tracking-wider text-fog-500">{diags.length} findings</span>
           {diags.slice(0, 6).map((d) => (
             <button
@@ -189,6 +380,9 @@ export default function Editor() {
             value={content}
             onChange={(e) => wb.setContent(path, e.target.value)}
             onScroll={onScroll}
+            onKeyUp={updateCursor}
+            onClick={updateCursor}
+            onSelect={updateCursor}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -210,12 +404,14 @@ export default function Editor() {
             }}
           />
         </div>
+
+        {entry.isPython && lines.length > 25 && <Minimap content={content} diags={diags} taRef={taRef} />}
       </div>
     </section>
   );
 }
 
-/* ---------- empty-state command deck ---------- */
+/* ---------- welcome / command deck ---------- */
 
 function CommandDeck() {
   const wb = useWB();
@@ -231,9 +427,9 @@ function CommandDeck() {
   }, [totalDiags]);
 
   return (
-    <section className="panel relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl">
+    <section className="relative min-h-0 flex-1 overflow-hidden">
       {s.scanning && <div className="scanbeam" />}
-      <div className="scroll-slim min-h-0 flex-1 overflow-y-auto p-6">
+      <div className="scroll-slim h-full overflow-y-auto p-6">
         <div className="mx-auto max-w-[880px]">
           <div className="mb-1 font-display text-[11px] font-bold uppercase tracking-[0.24em] text-ember-400">command deck</div>
           <h1 className="font-display text-[26px] font-bold leading-tight text-fog-100">
@@ -241,7 +437,7 @@ function CommandDeck() {
           </h1>
           <p className="mt-1.5 max-w-[620px] text-[13px] leading-relaxed text-fog-400">
             {s.files.length} files indexed · {s.files.filter((f) => f.isPython).length} Python. Run the engine pass, then repair, diagnose and
-            refactor from the buttons below — or talk to the agent on the right.
+            refactor from the buttons below — or talk to the agent in the chat panel.
           </p>
 
           {/* actions */}
@@ -253,6 +449,21 @@ function CommandDeck() {
             <DeckAction icon={<IconCheck size={15} />} title="Scaffold tests" sub="real pytest from real defs" onClick={() => void wb.sendChat("write tests")} />
             <DeckAction icon={<IconPlay size={15} />} title="Build prompts" sub="backend · beautiful UI · review brief" onClick={() => void wb.sendChat("build me a backend")} />
           </div>
+
+          {/* recent tabs */}
+          {s.openTabs.length > 0 && (
+            <div className="mt-6">
+              <div className="mb-2.5 font-display text-[11px] font-bold uppercase tracking-[0.2em] text-fog-500">recently open</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...s.openTabs].reverse().slice(0, 6).map((p) => (
+                  <button key={p} onClick={() => wb.openFile(p)} className="group flex items-center gap-1.5 rounded-md border border-line-800 bg-ink-800/50 px-2.5 py-1.5 font-mono text-[11.5px] text-fog-400 transition-all hover:border-line-600 hover:text-fog-100">
+                    {s.dirty[p] && <span className="h-1.5 w-1.5 rounded-full bg-ember-400" />}
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* quality gate */}
           {r ? (
@@ -296,6 +507,17 @@ function CommandDeck() {
               </div>
             </div>
           )}
+
+          {/* shortcuts */}
+          <div className="mt-7 mb-2 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11px] text-fog-600">
+            <span><span className="kbd">⌘P</span> quick open</span>
+            <span><span className="kbd">⌘⇧P</span> commands</span>
+            <span><span className="kbd">⌘S</span> save all</span>
+            <span><span className="kbd">⌘⏎</span> scan</span>
+            <span><span className="kbd">⌘B</span> explorer</span>
+            <span><span className="kbd">⌘J</span> panel</span>
+            <span><span className="kbd">⌘L</span> agent chat</span>
+          </div>
         </div>
       </div>
     </section>
@@ -314,7 +536,6 @@ function DeckAction({ icon, title, sub, onClick, big = false, primary = false, d
           ? "col-span-2 border-ember-500/50 bg-gradient-to-br from-ember-500/18 to-ember-700/8 hover:border-ember-400 hover:shadow-[0_8px_30px_-10px_rgba(255,138,61,0.5)] md:col-span-1"
           : "border-line-800 bg-ink-800/50 hover:border-line-600 hover:bg-ink-750"
       } ${big ? "" : ""}`}
-      style={{ transform: undefined }}
     >
       <span className={`mt-0.5 flex h-8 w-8 flex-none items-center justify-center rounded-lg border ${primary ? "border-ember-500/50 bg-ember-500/15 text-ember-400" : "border-line-700 bg-ink-800 text-fog-400 group-hover:text-arc-400"}`}>
         {icon}

@@ -71,7 +71,7 @@ export default function Chat() {
   const hasKey = !!s.settings.apiKey;
 
   return (
-    <aside className={`panel flex h-full flex-none flex-col overflow-hidden rounded-xl transition-all duration-300 ${s.chatOpen ? "w-[352px]" : "w-[46px]"}`}>
+    <aside className={`flex h-full flex-none flex-col overflow-hidden border-l border-line-800 bg-ink-900/60 transition-all duration-300 ${s.chatOpen ? "w-[352px]" : "w-[46px]"}`}>
       {/* header */}
       <div className="flex items-center gap-2 border-b border-line-800 px-3 py-2.5">
         <button onClick={() => wb.patch({ chatOpen: !s.chatOpen })} className="flex items-center gap-2 text-left" title={s.chatOpen ? "Collapse agent" : "Expand agent"}>
